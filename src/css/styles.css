@@ -1942,3 +1942,47 @@ body.platform-mobile .lyrics-panel:not([hidden]) { animation: jw-sheet-up 0.3s c
   background: hsl(var(--mix-hue) 90% 70%);
 }
 
+.detail-art.mix-cover { position: relative; transform: none; }
+.detail-art.mix-cover .mix-cover-name { font-size: clamp(20px, 2.4vw, 34px); }
+
+/* Wrapped: the Home banner is for phones only (desktop has the Stats dot). */
+.home-wrapped-banner { display: none; }
+@media (max-width: 820px) {
+  .home-wrapped-banner { display: flex; }
+}
+
+/* Mix and playlist pages: their covers blurred into a wash of color. */
+.detail-glow {
+  position: absolute; z-index: 0; pointer-events: none; overflow: hidden;
+  top: calc(-8px - var(--header-h, 68px)); left: -24px; right: -24px;
+  height: calc(100% + 8px + var(--header-h, 68px));
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  background: hsl(var(--mix-hue) 60% 30%);
+  -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 30%, transparent 100%);
+}
+.detail-glow img { width: 100%; height: 100%; object-fit: cover; filter: blur(48px) saturate(1.4); transform: scale(1.6); opacity: 0.85; }
+.detail-glow::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(180deg, hsl(var(--mix-hue) 70% 25% / 0.35) 0%, color-mix(in srgb, var(--bg-base) 55%, transparent) 100%);
+}
+.has-glow { position: relative; }
+.detail-glow ~ * { position: relative; z-index: 1; }
+:root[data-theme="light"] .detail-glow::after { background: linear-gradient(180deg, hsl(var(--mix-hue) 80% 85% / 0.35) 0%, color-mix(in srgb, var(--bg-base) 65%, transparent) 100%); }
+
+/* Wrapped is open: a pulsing dot on Stats. */
+.nav-item[data-view="stats"], .bottom-nav-item[data-view="stats"] { position: relative; }
+.wrapped-dot {
+  position: absolute; width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
+  right: 14px; top: 50%; margin-top: -4px; pointer-events: none;
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent);
+  animation: wrapped-pulse 1.8s ease-out infinite;
+}
+.bottom-nav-item .wrapped-dot { right: auto; left: calc(50% + 10px); top: 6px; margin-top: 0; }
+@keyframes wrapped-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); }
+  70% { box-shadow: 0 0 0 8px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+:root[data-motion="static"] .wrapped-dot { animation: none; }
+

@@ -447,3 +447,49 @@
   height: 4px; border-radius: 999px;
   -webkit-mask-image: none; mask-image: none;
 }
+
+/* Mix covers (Made For You): the albums as an accent duotone -- accent on
+   black in the dark theme, accent on light in the light one -- under the
+   dot grid, with the name in the dot-matrix face. */
+:root[data-ui="nothing"] .mix-cover { background: var(--bg-void); }
+:root[data-ui="nothing"] .mix-cover-grid { background: var(--accent); }
+:root[data-ui="nothing"] .mix-cover-grid img { filter: grayscale(1) contrast(1.35) brightness(1.05); mix-blend-mode: multiply; transform: scale(1.12); }
+:root[data-ui="nothing"] .mix-cover::after {
+  background:
+    var(--nd-grid) 0 0 / 6px 6px,
+    linear-gradient(180deg, transparent 35%, color-mix(in srgb, var(--bg-void) 70%, transparent) 70%, var(--bg-void) 100%);
+}
+:root[data-ui="nothing"] .mix-cover-name {
+  font-family: var(--nd-dot); font-weight: 700; font-synthesis: none;
+  color: var(--text-primary); text-shadow: none; letter-spacing: 0; line-height: 1.05;
+  font-size: clamp(18px, 2vw, 28px);
+}
+:root[data-ui="nothing"] .mix-cover-name::before {
+  background: var(--accent); width: 18px; height: 6px; border-radius: 1px; margin-bottom: 8px;
+  content: '';
+}
+:root[data-ui="nothing"] .detail-art.mix-cover .mix-cover-name { font-size: clamp(22px, 2.8vw, 38px); }
+/* Nothing: no color wash -- the accent as a soft glow on black (or light),
+   grayscale covers barely there, and the dot grid. */
+:root[data-ui="nothing"] .detail-glow { background: var(--bg-void); }
+:root[data-ui="nothing"] .detail-glow img { filter: blur(40px) grayscale(1); opacity: 0.35; }
+:root[data-ui="nothing"] .detail-glow::after {
+  background:
+    var(--nd-grid) 0 0 / 8px 8px,
+    radial-gradient(60% 80% at 15% 30%, color-mix(in srgb, var(--accent) 28%, transparent) 0%, transparent 70%),
+    linear-gradient(180deg, transparent 0%, var(--bg-void) 100%);
+}
+/* Light theme: accent on light -- the photos' shadows take the accent and
+   their highlights go white. */
+:root[data-ui="nothing"][data-theme="light"] .mix-cover-grid img { mix-blend-mode: screen; filter: grayscale(1) contrast(1.35) brightness(0.95); }
+:root[data-ui="nothing"][data-theme="light"] .detail-glow img { display: none; }
+:root[data-ui="nothing"][data-theme="light"] .detail-glow::after {
+  background:
+    var(--nd-grid) 0 0 / 8px 8px,
+    radial-gradient(55% 75% at 12% 35%, color-mix(in srgb, var(--accent) 22%, transparent) 0%, transparent 70%);
+}
+/* The Stats dot as a dot-matrix square that pulses, like the Glyph lights. */
+:root[data-ui="nothing"] .wrapped-dot { border-radius: 1px; width: 7px; height: 7px; box-shadow: none; animation: nd-wrapped-pulse 1.6s ease-in-out infinite alternate; }
+@keyframes nd-wrapped-pulse { from { opacity: 1; transform: scale(1); } to { opacity: 0.25; transform: scale(0.7); } }
+:root[data-ui="nothing"][data-motion="static"] .wrapped-dot { animation: none; }
+

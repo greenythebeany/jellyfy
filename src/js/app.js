@@ -3141,6 +3141,7 @@ function navigateTo(state, pushHistory = true) {
   document.querySelectorAll('.nav-item, .bottom-nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === state.view));
   moveNavGliders();
   globalSearchWrap.hidden = state.view !== 'search';
+  syncHeaderWrapped();
   if (state.view === 'search') globalSearchInput.focus();
 }
 
@@ -3447,6 +3448,26 @@ function buildMixCover(name, hueKey, tracks) {
   return cover;
 }
 
+// A soft background behind a mix or playlist page: its first album covers,
+// blurred into a color wash in the page's own hue, fading into the page.
+function buildDetailGlow({ tracks, hueKey }) {
+  const glow = el('div', 'detail-glow');
+  glow.style.setProperty('--mix-hue', String(MIX_HUES[hueKey] ?? (hashCode(hueKey) % 360)));
+  glow.style.setProperty('--header-h', `${mainHeaderEl.offsetHeight}px`);
+  const seen = new Set();
+  for (const tr of tracks) {
+    const key = tr.AlbumId || tr.Id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const img = document.createElement('img');
+    img.src = artUrl(tr, 'album', 120);
+    img.alt = '';
+    glow.appendChild(img);
+    if (seen.size === 4) break;
+  }
+  return glow;
+}
+
 function hashCode(text) {
   let h = 0;
   for (let i = 0; i < String(text).length; i++) h = (h * 31 + String(text).charCodeAt(i)) | 0;
@@ -3500,18 +3521,6 @@ function buildSmartMixCards(genres, mostPlayed, onRepeat) {
     }));
   }
 
-  genres.slice(0, 2).forEach((genre) => {
-    cards.push(Object.assign(buildSmartMixCard({
-      title: genre.Name,
-      subtitle: t('home.genreMix'),
-      art: artUrl(genre, 'album'),
-      onPlay: async () => {
-        const tracks = await jellyfin.getSongsByGenre(genre.Id);
-        if (tracks.length) player.setQueue(shuffleArray(tracks).slice(0, 50), 0, `smart:genre:${genre.Id}`);
-      },
-      onOpen: () => navigateTo({ view: 'smartMix', mixKind: 'genre', genreId: genre.Id, title: genre.Name })
-    }), { genreMix: true }));
-  });
 
   return cards;
 }
@@ -3574,8 +3583,7 @@ function generatedMixTitle(mix) {
   return t(SCENE_TITLE_KEYS[mix.scene] || 'home.genreMix');
 }
 
-// Adds the generated mixes to Home's "Made For You" once they're ready. With
-// two or more scene mixes, Jellyfin's genre mixes make way for them.
+// Adds the generated mixes to Home's "Made For You" once they're ready.
 async function fillGeneratedMixes(slot, grid) {
   const mixes = await getGeneratedMixes();
   if (!slot.isConnected || !mixes.length) return;
@@ -3583,24 +3591,25 @@ async function fillGeneratedMixes(slot, grid) {
     slot.appendChild(el('div', 'section-title', t('home.madeForYou')));
     slot.appendChild(grid);
   }
-  if (mixes.filter((m) => m.kind === 'scene').length >= 2) grid.querySelectorAll('.card').forEach((c) => { if (c.genreMix) c.remove(); });
-  const before = [...grid.children].find((c) => c.genreMix) || null;
   for (const mix of mixes) {
     const title = generatedMixTitle(mix);
-    grid.insertBefore(buildSmartMixCard({
+    grid.appendChild(buildSmartMixCard({
       title,
       subtitle: t('home.songsCount', { count: mix.tracks.length }),
       cover: buildMixCover(title, mix.scene || mix.kind, mix.tracks),
       onPlay: () => player.setQueue(mix.tracks, 0, `smart:${mix.key}`),
       onOpen: () => navigateTo({ view: 'smartMix', mixKind: 'generated', mixKey: mix.key, title })
-    }), before);
+    }));
   }
 }
 
 async function renderSmartMix(state) {
   let tracks;
+  let coverKey = state.mixKind === 'genre' ? null : state.mixKind;
   if (state.mixKind === 'generated') {
-    tracks = (await getGeneratedMixes()).find((m) => m.key === state.mixKey)?.tracks || [];
+    const mix = (await getGeneratedMixes()).find((m) => m.key === state.mixKey);
+    tracks = mix?.tracks || [];
+    coverKey = mix ? (mix.scene || mix.kind) : null;
   } else if (state.mixKind === 'most-played') {
     await ensureAllSongsCache();
     tracks = accountMostPlayed(50);
@@ -3617,6 +3626,8 @@ async function renderSmartMix(state) {
     title: state.title,
     sub: trackListSummary(tracks),
     art: tracks[0] ? artUrl(tracks[0], 'album', 220) : placeholderArt('album'),
+    cover: coverKey && tracks.length ? buildMixCover(state.title, coverKey, tracks) : null,
+    glow: tracks.length ? { tracks, hueKey: coverKey || state.title } : null,
     round: false,
     onPlayAll: tracks.length ? () => player.setQueue(tracks, 0, `smart:${state.mixKey || `${state.mixKind}:${state.genreId || ''}`}`) : undefined,
     trackIds: tracks.map((tr) => tr.Id)
@@ -3708,7 +3719,7 @@ async function renderHome() {
   }
   // In December, Wrapped gets the top spot on Home too.
   const wrappedBanner = buildWrappedBanner();
-  if (wrappedBanner && recentSource?.length) viewRoot.appendChild(wrappedBanner);
+  if (wrappedBanner && recentSource?.length) viewRoot.appendChild(Object.assign(wrappedBanner, { className: `${wrappedBanner.className} home-wrapped-banner` }));
 
   const recentlyPlayed = accountRecentlyPlayed(12, recentSource);
   if (recentlyPlayed.length) {
@@ -4257,6 +4268,7 @@ async function renderPlaylistDetail(id, name) {
     title: displayName,
     sub: trackListSummary(tracks),
     art: jellyfin.imageUrl(playlist, 'Primary', imagePx(220)) || (tracks[0] ? artUrl(tracks[0], 'album', 220) : placeholderArt('album')),
+    glow: tracks.length ? { tracks, hueKey: displayName } : null,
     round: false,
     onPlayAll: tracks.length ? () => player.setQueue(tracks, 0, id) : undefined,
     trackIds: tracks.map((t) => t.Id),
@@ -4552,7 +4564,7 @@ async function playCollection(item, kind) {
   }
 }
 
-function buildDetailHeader({ kind, title, sub, art, logo, backdrop, round, onPlayAll, trackIds, onChangeArt, downloadTracks, pinAlbum }) {
+function buildDetailHeader({ kind, title, sub, art, cover, glow, logo, backdrop, round, onPlayAll, trackIds, onChangeArt, downloadTracks, pinAlbum }) {
   const wrap = el('div', '');
   if (backdrop) {
     // Preload so a missing/stale backdrop just leaves the normal background
@@ -4571,15 +4583,24 @@ function buildDetailHeader({ kind, title, sub, art, logo, backdrop, round, onPla
     }, { once: true });
     probe.src = backdrop;
   }
+  if (glow && !backdrop) {
+    wrap.classList.add('has-glow');
+    wrap.prepend(buildDetailGlow(glow));
+  }
   const header = el('div', 'detail-header');
   const artWrap = el('div', 'detail-art-wrap');
-  const img = document.createElement('img');
-  img.className = round ? 'detail-art round' : 'detail-art';
-  img.src = art;
-  // Same reasoning as buildCard's fallback — a resolved URL can still 404
-  // on a stale/mismatched image tag.
-  img.addEventListener('error', () => { img.src = placeholderArt(round ? 'artist' : 'album'); }, { once: true });
-  artWrap.appendChild(img);
+  if (cover) {
+    cover.classList.add('detail-art');
+    artWrap.appendChild(cover);
+  } else {
+    const img = document.createElement('img');
+    img.className = round ? 'detail-art round' : 'detail-art';
+    img.src = art;
+    // Same reasoning as buildCard's fallback — a resolved URL can still 404
+    // on a stale/mismatched image tag.
+    img.addEventListener('error', () => { img.src = placeholderArt(round ? 'artist' : 'album'); }, { once: true });
+    artWrap.appendChild(img);
+  }
 
   if (onChangeArt) {
     const fileInput = document.createElement('input');
@@ -6509,6 +6530,7 @@ function syncServerClock() {
       serverClock = jellyfin?.isLocal ? 'device' : null;
     }
     const current = viewHistory[viewHistory.length - 1];
+    syncHeaderWrapped();
     if (wrappedYearAvailable() && ['home', 'stats'].includes(current?.view) && !viewRoot.querySelector('.wrapped-banner')) renderView(current);
   })();
   return serverClockSync;
@@ -6526,6 +6548,17 @@ document.addEventListener('visibilitychange', () => {
 });
 
 const WRAPPED_SEEN_KEY = 'triptych:wrappedSeen';
+
+// While Wrapped is open, a pulsing dot on Stats (where its banner is) in
+// the sidebar and the phone's bottom bar. On phones Home shows the banner too.
+function syncHeaderWrapped() {
+  const on = !!wrappedYearAvailable();
+  document.querySelectorAll('.nav-item[data-view="stats"], .bottom-nav-item[data-view="stats"]').forEach((item) => {
+    let dot = item.querySelector('.wrapped-dot');
+    if (on && !dot) item.appendChild(dot = el('span', 'wrapped-dot'));
+    if (!on) dot?.remove();
+  });
+}
 
 // "Your {year} Wrapped" banner (Home + Stats), or null outside the window.
 function buildWrappedBanner() {
