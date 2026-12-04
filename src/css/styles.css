@@ -1721,6 +1721,9 @@ body.platform-web .titlebar { display: none; }
     position: fixed; inset: 0; z-index: 150;
     width: 100%; border-left: none;
   }
+  /* OLED care moves the whole window by up to 2px: the full-screen player
+     reaches 2px past each edge so the shift never shows a strip. */
+  :root[data-oled-care] .lyrics-panel { inset: -2px; width: auto; }
   /* Same status-bar overlap issue as .main-header (see the mobile-header
      comment above) — this is a separate full-screen panel with its own
      header, so it needed the same safe-area fix independently. */
