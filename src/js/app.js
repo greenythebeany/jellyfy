@@ -509,6 +509,7 @@ let musicLibraryId = null;
 let activePanelTab = 'lyrics';
 let playAllBtn = null;
 let playAllTrackIds = [];
+let playAllSourceId = null;
 let cardRegistry = [];
 
 // ---------- Window controls ----------
@@ -962,7 +963,8 @@ function setHidden(node, hidden) {
 // with whether the track currently playing actually belongs to that page.
 function syncPlayAllButton() {
   if (!playAllBtn) return;
-  const isThisPlaying = !!(player?.currentTrack && playAllTrackIds.includes(player.currentTrack.Id) && !player.audio.paused);
+  const fromHere = playAllSourceId ? player?.queueSourceId === playAllSourceId : playAllTrackIds.includes(player?.currentTrack?.Id);
+  const isThisPlaying = !!(player?.currentTrack && fromHere && !player.audio.paused);
   setHidden(playAllBtn.querySelector('.icon-play-all-play'), isThisPlaying);
   setHidden(playAllBtn.querySelector('.icon-play-all-pause'), !isThisPlaying);
 }
@@ -3384,7 +3386,7 @@ function accountMostPlayed(limit = 30, source = allSongsCache) {
     .map((x) => x.tr);
 }
 
-function accountOnRepeat(limit = 30, source = allSongsCache) {
+function accountOnRepeat(limit = 50, source = allSongsCache) {
   if (!source) return [];
   const cutoff = Date.now() - 14 * 24 * 60 * 60 * 1000;
   return source
@@ -3474,7 +3476,7 @@ function hashCode(text) {
   return Math.abs(h);
 }
 
-function buildSmartMixCard({ title, subtitle, art, cover, onPlay, onOpen }) {
+function buildSmartMixCard({ title, subtitle, art, cover, sourceId, onPlay, onOpen }) {
   const card = el('div', 'card');
   const artWrap = el('div', 'card-art-wrap');
   if (cover) {
@@ -3486,9 +3488,19 @@ function buildSmartMixCard({ title, subtitle, art, cover, onPlay, onOpen }) {
     artWrap.appendChild(img);
   }
   const playBtn = el('button', 'card-play-btn');
-  playBtn.innerHTML = '<svg class="icon-play-all-play" viewBox="0 0 24 24"><path d="M8 5v14l12-7z"/></svg>';
-  playBtn.addEventListener('click', (evt) => { evt.stopPropagation(); onPlay(); });
+  playBtn.innerHTML =
+    '<svg class="icon-play-all-play" viewBox="0 0 24 24"><path d="M8 5v14l12-7z"/></svg>' +
+    '<svg class="icon-play-all-pause" viewBox="0 0 24 24" hidden><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg>';
+  playBtn.addEventListener('click', (evt) => {
+    evt.stopPropagation();
+    if (sourceId && player.currentTrack && player.queueSourceId === sourceId) player.togglePlay();
+    else onPlay();
+  });
   artWrap.appendChild(playBtn);
+  if (sourceId) {
+    cardRegistry.push({ id: sourceId, card, playBtn });
+    queueMicrotask(syncCardStates);
+  }
   card.appendChild(artWrap);
   card.appendChild(el('div', 'card-title', escapeHtml(title)));
   if (subtitle) card.appendChild(el('div', 'card-subtitle', escapeHtml(subtitle)));
@@ -3506,6 +3518,7 @@ function buildSmartMixCards(genres, mostPlayed, onRepeat) {
       title: t('home.mostPlayed'),
       subtitle: t('home.songsCount', { count: mostPlayed.length }),
       cover: buildMixCover(t('home.mostPlayed'), 'most-played', mostPlayed),
+      sourceId: 'smart:most-played',
       onPlay: () => player.setQueue(mostPlayed, 0, 'smart:most-played'),
       onOpen: () => navigateTo({ view: 'smartMix', mixKind: 'most-played', title: t('home.mostPlayed') })
     }));
@@ -3516,6 +3529,7 @@ function buildSmartMixCards(genres, mostPlayed, onRepeat) {
       title: t('home.onRepeat'),
       subtitle: t('home.songsCount', { count: onRepeat.length }),
       cover: buildMixCover(t('home.onRepeat'), 'on-repeat', onRepeat),
+      sourceId: 'smart:on-repeat',
       onPlay: () => player.setQueue(onRepeat, 0, 'smart:on-repeat'),
       onOpen: () => navigateTo({ view: 'smartMix', mixKind: 'on-repeat', title: t('home.onRepeat') })
     }));
@@ -3531,6 +3545,8 @@ function buildSmartMixCards(genres, mostPlayed, onRepeat) {
 // refreshes the mixes as it goes.
 let generatedMixes = null; // { day, from, promise }
 let measuredSinceMixes = 0;
+// Today's last built mixes, shown at once while a rebuild runs.
+let lastGeneratedMixes = null; // { day, mixes, sig }
 
 function listenedSecondsById() {
   const out = new Map();
@@ -3566,7 +3582,10 @@ function getGeneratedMixes() {
     return buildMixes({ tracks, listenedSeconds, features, artistGenres, artistKeysOf: trackArtistKeys });
   })();
   generatedMixes = { day, from: allSongsCache, promise };
-  promise.then(() => { if (generatedMixes?.promise === promise) generatedMixes.from = allSongsCache; }, () => { generatedMixes = null; });
+  promise.then((mixes) => {
+    if (generatedMixes?.promise === promise) generatedMixes.from = allSongsCache;
+    lastGeneratedMixes = { day, mixes, sig: mixes.map((m) => `${m.key}:${m.tracks.map((tr) => tr.Id).join()}`).join('|') };
+  }, () => { generatedMixes = null; });
   return promise;
 }
 
@@ -3585,58 +3604,75 @@ function generatedMixTitle(mix) {
 
 // Adds the generated mixes to Home's "Made For You" once they're ready.
 async function fillGeneratedMixes(slot, grid) {
+  const cached = lastGeneratedMixes?.day === new Date().toDateString() ? lastGeneratedMixes : null;
+  if (cached) addGeneratedMixCards(slot, grid, cached.mixes);
   const mixes = await getGeneratedMixes();
-  if (!slot.isConnected || !mixes.length) return;
+  if (!slot.isConnected || lastGeneratedMixes?.sig === cached?.sig) return;
+  grid.querySelectorAll('.generated-mix').forEach((card) => card.remove());
+  addGeneratedMixCards(slot, grid, mixes);
+}
+
+function addGeneratedMixCards(slot, grid, mixes) {
+  if (!mixes.length) return;
   if (!grid.isConnected) {
     slot.appendChild(el('div', 'section-title', t('home.madeForYou')));
     slot.appendChild(grid);
   }
   for (const mix of mixes) {
     const title = generatedMixTitle(mix);
-    grid.appendChild(buildSmartMixCard({
+    const card = grid.appendChild(buildSmartMixCard({
       title,
       subtitle: t('home.songsCount', { count: mix.tracks.length }),
       cover: buildMixCover(title, mix.scene || mix.kind, mix.tracks),
+      sourceId: `smart:${mix.key}`,
       onPlay: () => player.setQueue(mix.tracks, 0, `smart:${mix.key}`),
       onOpen: () => navigateTo({ view: 'smartMix', mixKind: 'generated', mixKey: mix.key, title })
     }));
+    card.classList.add('generated-mix');
   }
 }
 
 async function renderSmartMix(state) {
   let tracks;
+  let title = state.title;
   let coverKey = state.mixKind === 'genre' ? null : state.mixKind;
   if (state.mixKind === 'generated') {
-    const mix = (await getGeneratedMixes()).find((m) => m.key === state.mixKey);
+    const cached = lastGeneratedMixes?.day === new Date().toDateString() ? lastGeneratedMixes.mixes : null;
+    const mix = (cached || await getGeneratedMixes()).find((m) => m.key === state.mixKey);
     tracks = mix?.tracks || [];
     coverKey = mix ? (mix.scene || mix.kind) : null;
+    if (mix) title = generatedMixTitle(mix);
   } else if (state.mixKind === 'most-played') {
     await ensureAllSongsCache();
     tracks = accountMostPlayed(50);
+    title = t('home.mostPlayed');
   } else if (state.mixKind === 'on-repeat') {
     await ensureAllSongsCache();
-    tracks = accountOnRepeat(30);
+    tracks = accountOnRepeat(50);
+    title = t('home.onRepeat');
   } else {
     tracks = shuffleArray(await jellyfin.getSongsByGenre(state.genreId)).slice(0, 50);
   }
 
+  const sourceId = `smart:${state.mixKey || (state.genreId ? `${state.mixKind}:${state.genreId}` : state.mixKind)}`;
   viewRoot.innerHTML = '';
   viewRoot.appendChild(buildDetailHeader({
     kind: t('home.madeForYou'),
-    title: state.title,
+    title,
     sub: trackListSummary(tracks),
     art: tracks[0] ? artUrl(tracks[0], 'album', 220) : placeholderArt('album'),
-    cover: coverKey && tracks.length ? buildMixCover(state.title, coverKey, tracks) : null,
-    glow: tracks.length ? { tracks, hueKey: coverKey || state.title } : null,
+    cover: coverKey && tracks.length ? buildMixCover(title, coverKey, tracks) : null,
+    glow: tracks.length ? { tracks, hueKey: coverKey || title } : null,
     round: false,
-    onPlayAll: tracks.length ? () => player.setQueue(tracks, 0, `smart:${state.mixKey || `${state.mixKind}:${state.genreId || ''}`}`) : undefined,
-    trackIds: tracks.map((tr) => tr.Id)
+    onPlayAll: tracks.length ? () => player.setQueue(tracks, 0, sourceId) : undefined,
+    trackIds: tracks.map((tr) => tr.Id),
+    sourceId
   }));
   if (!tracks.length) {
     viewRoot.appendChild(el('div', 'empty-state', t('playlist.empty')));
     return;
   }
-  viewRoot.appendChild(buildTrackTable(tracks, tracks));
+  viewRoot.appendChild(buildTrackTable(tracks, tracks, { sourceId }));
 }
 
 // Recently played songs fetched for "On Repeat" -- anything played 3+ times
@@ -3727,7 +3763,7 @@ async function renderHome() {
     viewRoot.appendChild(buildCardRow(recentlyPlayed, 'song'));
   }
 
-  const smartMixCards = buildSmartMixCards(genres, accountMostPlayed(50, topSource), accountOnRepeat(30, recentSource));
+  const smartMixCards = buildSmartMixCards(genres, accountMostPlayed(50, topSource), accountOnRepeat(50, recentSource));
   const madeSlot = el('div', '');
   const madeGrid = el('div', 'card-grid');
   smartMixCards.forEach((card) => madeGrid.appendChild(card));
@@ -4564,7 +4600,7 @@ async function playCollection(item, kind) {
   }
 }
 
-function buildDetailHeader({ kind, title, sub, art, cover, glow, logo, backdrop, round, onPlayAll, trackIds, onChangeArt, downloadTracks, pinAlbum }) {
+function buildDetailHeader({ kind, title, sub, art, cover, glow, logo, backdrop, round, onPlayAll, trackIds, sourceId, onChangeArt, downloadTracks, pinAlbum }) {
   const wrap = el('div', '');
   if (backdrop) {
     // Preload so a missing/stale backdrop just leaves the normal background
@@ -4641,7 +4677,8 @@ function buildDetailHeader({ kind, title, sub, art, cover, glow, logo, backdrop,
       '<svg class="icon-play-all-play" viewBox="0 0 24 24"><path d="M8 5v14l12-7z"/></svg>' +
       '<svg class="icon-play-all-pause" viewBox="0 0 24 24" hidden><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg>';
     playBtn.addEventListener('click', () => {
-      if (player.currentTrack && (trackIds || []).includes(player.currentTrack.Id)) {
+      const fromHere = sourceId ? player.queueSourceId === sourceId : (trackIds || []).includes(player.currentTrack?.Id);
+      if (player.currentTrack && fromHere) {
         player.togglePlay();
       } else {
         onPlayAll();
@@ -4668,10 +4705,12 @@ function buildDetailHeader({ kind, title, sub, art, cover, glow, logo, backdrop,
 
     playAllBtn = playBtn;
     playAllTrackIds = trackIds || [];
+    playAllSourceId = sourceId || null;
     syncPlayAllButton();
   } else {
     playAllBtn = null;
     playAllTrackIds = [];
+    playAllSourceId = null;
   }
   return wrap;
 }
@@ -4847,7 +4886,7 @@ function buildTrackTable(tracks, queueRef, opts = {}) {
     row.addEventListener('click', () => {
       if (row.classList.contains('offline-unavailable')) return;
       const startIdx = queueRef.findIndex((t) => t.Id === track.Id);
-      player.setQueue(queueRef, startIdx >= 0 ? startIdx : 0);
+      player.setQueue(queueRef, startIdx >= 0 ? startIdx : 0, opts.sourceId);
     });
 
     // Swipe right always queues the track up next; swipe left's meaning
@@ -5166,8 +5205,9 @@ function wirePlayer() {
   document.addEventListener('click', (evt) => {
     const link = evt.target.closest?.('.artist-link[data-artist-id]');
     if (!link) return;
-    // Phones: the mini player's artist opens the player, not the artist.
-    if (isPhoneLayout() && link.closest('#player-bar')) return;
+    // Phones: only the full-screen player's artist opens the artist; in song
+    // lists and the mini player a tap goes to the row/player underneath.
+    if (isPhoneLayout() && (lyricsPanel.hidden || !lyricsPanel.contains(link))) return;
     evt.stopPropagation();
     evt.preventDefault();
     if (isPhoneLayout() && !lyricsPanel.hidden) closeNowPlaying();

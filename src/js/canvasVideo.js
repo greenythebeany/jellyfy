@@ -175,12 +175,16 @@ function refresh() {
 
 // One lookup per track at a time: a prefetch already under way is reused
 // when the track starts.
+// "No video" is asked again after a while: the server's plugin may assign
+// one while the app is open.
+const MISS_TTL_MS = 10 * 60 * 1000;
+const missedAt = new Map();
 const lookups = new Map();
 function lookup(track) {
-  if (found.has(track.Id)) return Promise.resolve(found.get(track.Id));
+  if (found.has(track.Id) && (found.get(track.Id) || Date.now() - (missedAt.get(track.Id) || 0) < MISS_TTL_MS)) return Promise.resolve(found.get(track.Id));
   if (!lookups.has(track.Id)) {
     lookups.set(track.Id, findCanvas(track)
-      .then((hit) => { found.set(track.Id, hit); return hit; })
+      .then((hit) => { found.set(track.Id, hit); if (!hit) missedAt.set(track.Id, Date.now()); return hit; })
       .finally(() => lookups.delete(track.Id)));
   }
   return lookups.get(track.Id);
