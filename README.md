@@ -41,6 +41,7 @@ https://github.com/user-attachments/assets/4d5fa0a4-d05b-4bf4-8921-1810018c48fb
 - Full library browsing: Home, Search, All Songs, Liked Songs, Genres, Albums, Artists, and Playlists
 - Music on this device: on desktop, pick one or more folders and Triptych plays the audio files in them (MP3, FLAC, M4A/AAC, Ogg, Opus, WAV) with their tags and cover art. Use it on its own without a Jellyfin server ("Use music on this device" on the sign-in screen), or next to your server, where the local songs show up in the same library. Likes, play counts and playlists for local songs stay on the device; `.lrc` files next to a song and lyrics embedded in its tags are used for lyrics. Folders and Rescan are in Settings → Music on this device. On Android, Triptych reads the phone's own music library (the songs other music apps see) after you allow access to music
 - Music videos in Now Playing: the song's official music video plays behind the player (from your own Jellyfin Music Videos library, or Apple's 30-second HD previews), found ahead of time by the optional [Triptych Music Video Data](#music-videos-setup) plugin. The cover stays on battery saver, data saver and slow connections
+- Mixes made from your listening on Home: Old Gems (songs you loved but haven't played in months), Upbeat and Chill (measured from the audio itself, so they work for any language), and genre mixes like Asian (K-pop, J-pop, Ado...) or Rap & Hip-Hop from real genres (Deezer's, plus Japanese/Korean/Chinese titles), not just your file tags
 - Gapless playback with optional crossfade (0-12 seconds) between tracks
 - ReplayGain-based volume normalization, using loudness data from your server
 - Synced lyrics for the currently playing track, with the current line easing into focus as it's sung. Your own Jellyfin server, lrclib.net, NetEase Cloud Music and Kugou are all asked at once and the best synced match is taken as soon as it arrives; plain lyrics (also from lyrics.ovh) only when nobody has synced ones. Titles are matched loosely ("feat.", "Remastered 2011", "- Live", brackets, accents and Chinese/Japanese/Korean titles) and checked against the song's length, and lyrics are cached per song and fetched ahead for the next song
@@ -143,6 +144,22 @@ npm run dist        # build a Windows installer
 ```
 
 The Android project lives in `android/` and is a standard Capacitor project — open it in Android Studio, or build from the command line with `./gradlew assembleRelease` after setting up your own signing keystore in `android/keystore/keystore.properties`.
+
+## What's new in 3.0.0: Made For You
+
+- **Mixes made from your listening on Home**, in "Made For You" (now above "Jump back in"):
+  - **Most Played** (50 songs) follows what you play lately, so a song you stopped playing slides down.
+  - **On Repeat** holds up to 50 songs.
+  - **Old Gems:** songs you loved but haven't played in two months.
+  - **Upbeat** and **Chill**, measured from the music itself: Triptych listens to a short low-quality clip of the songs you play, in the background, and keeps only a few numbers per song.
+  - **Scene mixes** like **Asian** (K-pop, J-pop, Ado...), **Rap & Hip-Hop**, **Rock** or **Pop**, from Deezer's genres for your artists, not Jellyfin's tags. Mostly songs you play, plus some you haven't from the same artists and scene.
+  - Mixes change once a day. Each has its own cover, in accent and black with the dot font in the Nothing look, and the mix and playlist pages get a matching background.
+- **The card you're playing lights up**, and the mix page's play button shows pause only when the mix is what's playing.
+- **Wrapped:** a pulsing dot on **Stats** in the sidebar and bottom bar during December, instead of a banner on desktop.
+- **Phones:**
+  - Artist names open the artist only from the full-screen player; elsewhere a tap plays the song.
+  - OLED care also dims the like and download buttons in the full-screen player.
+- **Music videos:** a song that had no video is looked up again after 10 minutes, so one your server's plugin found later shows up.
 
 ## What's new in 2.6.6: Triptych Wrapped
 

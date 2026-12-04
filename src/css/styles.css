@@ -752,6 +752,9 @@ html:root[data-ui] .main.hero-top .header-nav-arrows .nav-arrow { color: #fff; f
   transition: opacity 0.15s ease, transform 0.15s ease;
 }
 .card:hover .card-play-btn { opacity: 1; transform: translateY(0); }
+.card-play-btn { z-index: 2; }
+/* A bigger tap/click target than the visible circle. */
+.card-play-btn::before { content: ''; position: absolute; inset: -12px; border-radius: 50%; }
 .card-play-btn svg { width: 19px; height: 19px; }
 .card-title { font-size: 14.5px; font-weight: 700; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-subtitle { font-size: 12.5px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1246,8 +1249,8 @@ body.platform-mobile .lyrics-header-actions #btn-lyrics-mobile { display: flex; 
    instead of the player). The full-screen player has both. */
 @media (max-width: 820px) {
   .player-like-btn { display: none; }
-  #player-artist .artist-link { pointer-events: none; }
-  #player-artist .artist-link:hover { text-decoration: none; color: inherit; }
+  .artist-link:not(#lyrics-panel .artist-link) { pointer-events: none; }
+  .artist-link:not(#lyrics-panel .artist-link):hover { text-decoration: none; color: inherit; }
 }
 .player-title { font-size: 14.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .player-artist { font-size: 12.5px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
@@ -1913,8 +1916,76 @@ body.platform-mobile .lyrics-panel:not([hidden]) { animation: jw-sheet-up 0.3s c
 /* ---------- OLED care (oledCare.js) ---------- */
 /* Pixel shift: the whole window walks around a 5x5px square every few minutes. */
 :root[data-oled-care] body { translate: var(--oled-x, 0px) var(--oled-y, 0px); transition: translate 2s ease; }
-:root[data-oled-care] :is(.titlebar, .sidebar, .player-bar, .bottom-nav, .mobile-now-playing-controls) { transition: opacity 1.2s ease; }
+:root[data-oled-care] :is(.titlebar, .sidebar, .player-bar, .bottom-nav, .mobile-now-playing-controls, .now-playing-like-btn, .now-playing-download-btn) { transition: opacity 1.2s ease; }
 /* Idle dim: the UI that never moves fades down until the next mouse, touch or key. */
-:root[data-oled-idle] :is(.titlebar, .sidebar, .player-bar, .bottom-nav, .mobile-now-playing-controls) { opacity: 0.3; }
+:root[data-oled-idle] :is(.titlebar, .sidebar, .player-bar, .bottom-nav, .mobile-now-playing-controls, .now-playing-like-btn, .now-playing-download-btn) { opacity: 0.3; }
 :root[data-oled-care][data-motion="static"] body,
-:root[data-oled-care][data-motion="static"] :is(.titlebar, .sidebar, .player-bar, .bottom-nav, .mobile-now-playing-controls) { transition: none; }
+:root[data-oled-care][data-motion="static"] :is(.titlebar, .sidebar, .player-bar, .bottom-nav, .mobile-now-playing-controls, .now-playing-like-btn, .now-playing-download-btn) { transition: none; }
+
+/* ---------- Mix covers (Made For You) ---------- */
+.mix-cover { transform: none; overflow: hidden; background: hsl(var(--mix-hue) 55% 22%); }
+.mix-cover-grid { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.mix-cover-grid img { width: 100%; height: 100%; object-fit: cover; display: block; transform: scale(1.12); }
+.mix-cover-grid.single { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+.mix-cover-grid.single img:not(:first-child) { display: none; }
+.mix-cover::after {
+  content: ''; position: absolute; inset: 0;
+  background:
+    linear-gradient(180deg, hsl(var(--mix-hue) 75% 55% / 0.55) 0%, hsl(var(--mix-hue) 70% 30% / 0.35) 45%, hsl(var(--mix-hue) 80% 12% / 0.92) 100%);
+  mix-blend-mode: normal;
+}
+.mix-cover-name {
+  position: absolute; left: 10%; right: 8%; bottom: 9%; z-index: 1; pointer-events: none;
+  color: #fff; font-weight: 800; font-size: clamp(15px, 1.6vw, 22px); line-height: 1.05; letter-spacing: -0.01em;
+  text-shadow: 0 1px 8px rgb(0 0 0 / 0.35);
+  overflow-wrap: anywhere;
+}
+.mix-cover-name::before {
+  content: ''; display: block; width: 22px; height: 4px; border-radius: 2px; margin-bottom: 8px;
+  background: hsl(var(--mix-hue) 90% 70%);
+}
+
+.detail-art.mix-cover { position: relative; transform: none; }
+.detail-art.mix-cover .mix-cover-name { font-size: clamp(20px, 2.4vw, 34px); }
+
+/* Wrapped: the Home banner is for phones only (desktop has the Stats dot). */
+.home-wrapped-banner { display: none; }
+@media (max-width: 820px) {
+  .home-wrapped-banner { display: flex; }
+}
+
+/* Mix and playlist pages: their covers blurred into a wash of color. */
+.detail-glow {
+  position: absolute; z-index: 0; pointer-events: none; overflow: hidden;
+  top: calc(-8px - var(--header-h, 68px)); left: -24px; right: -24px;
+  height: calc(100% + 8px + var(--header-h, 68px));
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  background: hsl(var(--mix-hue) 60% 30%);
+  -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 30%, transparent 100%);
+}
+.detail-glow img { width: 100%; height: 100%; object-fit: cover; filter: blur(48px) saturate(1.4); transform: scale(1.6); opacity: 0.85; }
+.detail-glow::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(180deg, hsl(var(--mix-hue) 70% 25% / 0.35) 0%, color-mix(in srgb, var(--bg-base) 55%, transparent) 100%);
+}
+.has-glow { position: relative; }
+.detail-glow ~ * { position: relative; z-index: 1; }
+:root[data-theme="light"] .detail-glow::after { background: linear-gradient(180deg, hsl(var(--mix-hue) 80% 85% / 0.35) 0%, color-mix(in srgb, var(--bg-base) 65%, transparent) 100%); }
+
+/* Wrapped is open: a pulsing dot on Stats. */
+.nav-item[data-view="stats"], .bottom-nav-item[data-view="stats"] { position: relative; }
+.wrapped-dot {
+  position: absolute; width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
+  right: 14px; top: 50%; margin-top: -4px; pointer-events: none;
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent);
+  animation: wrapped-pulse 1.8s ease-out infinite;
+}
+.bottom-nav-item .wrapped-dot { right: auto; left: calc(50% + 10px); top: 6px; margin-top: 0; }
+@keyframes wrapped-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); }
+  70% { box-shadow: 0 0 0 8px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+:root[data-motion="static"] .wrapped-dot { animation: none; }
+
