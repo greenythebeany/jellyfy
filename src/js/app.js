@@ -503,6 +503,8 @@ let lyricsTrackId = null;
 let viewHistory = [];
 let viewFuture = [];
 let allSongsCache = null;
+let allSongsCacheAt = 0; // when it was fetched: Home refetches play counts older than ALL_SONGS_FRESH_MS
+const ALL_SONGS_FRESH_MS = 5 * 60 * 1000;
 let musicLibraryId = null;
 let activePanelTab = 'lyrics';
 let playAllBtn = null;
@@ -3288,7 +3290,7 @@ async function ensureAllSongsCache() {
   if (allSongsCache) return allSongsCache;
   if (!allSongsCachePromise) {
     allSongsCachePromise = jellyfin.getAllSongs(musicLibraryId)
-      .then((songs) => { allSongsCache = songs; return songs; })
+      .then((songs) => { allSongsCache = songs; allSongsCacheAt = Date.now(); return songs; })
       .finally(() => { allSongsCachePromise = null; });
   }
   return allSongsCachePromise;
@@ -3359,12 +3361,26 @@ function accountRecentlyPlayed(limit = 12, source = allSongsCache) {
     .slice(0, limit);
 }
 
+// Plays fade with time (half the weight every three weeks since the song
+// was last played), so a song played to death a year ago and not since
+// makes way for what's played now.
+const MOST_PLAYED_HALF_LIFE_DAYS = 21;
+function mostPlayedScore(tr, now = Date.now()) {
+  const plays = tr.UserData?.PlayCount || 0;
+  const last = Date.parse(tr.UserData?.LastPlayedDate || '') || 0;
+  const days = last ? Math.max(0, (now - last) / 86400000) : 365;
+  return plays * 0.5 ** (days / MOST_PLAYED_HALF_LIFE_DAYS);
+}
+
 function accountMostPlayed(limit = 30, source = allSongsCache) {
   if (!source) return [];
+  const now = Date.now();
   return source
     .filter((tr) => (tr.UserData?.PlayCount || 0) > 0)
-    .sort((a, b) => (b.UserData.PlayCount || 0) - (a.UserData.PlayCount || 0))
-    .slice(0, limit);
+    .map((tr) => ({ tr, score: mostPlayedScore(tr, now) }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((x) => x.tr);
 }
 
 function accountOnRepeat(limit = 30, source = allSongsCache) {
@@ -3406,13 +3422,48 @@ function accountStats() {
   };
 }
 
-function buildSmartMixCard({ title, subtitle, art, onPlay, onOpen }) {
+// A mix's own cover: its color, a 2x2 of the first different album covers
+// in it, and its name.
+const MIX_HUES = { 'most-played': 350, 'on-repeat': 28, 'old-gems': 45, upbeat: 320, chill: 195, asian: 0, rap: 265, electronic: 175, rock: 12, rnb: 290, latin: 35, jazz: 220, classical: 50, soundtrack: 240, folk: 95, reggae: 130, pop: 330 };
+function buildMixCover(name, hueKey, tracks) {
+  const cover = el('div', 'card-art mix-cover');
+  cover.style.setProperty('--mix-hue', String(MIX_HUES[hueKey] ?? (hashCode(hueKey) % 360)));
+  const grid = el('div', 'mix-cover-grid');
+  const seen = new Set();
+  for (const tr of tracks) {
+    const key = tr.AlbumId || tr.Id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const img = document.createElement('img');
+    img.src = artUrl(tr, 'album', 160);
+    img.alt = '';
+    img.loading = 'lazy';
+    grid.appendChild(img);
+    if (seen.size === 4) break;
+  }
+  grid.classList.toggle('single', seen.size < 4);
+  cover.appendChild(grid);
+  cover.appendChild(el('div', 'mix-cover-name', escapeHtml(name)));
+  return cover;
+}
+
+function hashCode(text) {
+  let h = 0;
+  for (let i = 0; i < String(text).length; i++) h = (h * 31 + String(text).charCodeAt(i)) | 0;
+  return Math.abs(h);
+}
+
+function buildSmartMixCard({ title, subtitle, art, cover, onPlay, onOpen }) {
   const card = el('div', 'card');
   const artWrap = el('div', 'card-art-wrap');
-  const img = document.createElement('img');
-  img.className = 'card-art';
-  img.src = art || placeholderArt('album');
-  artWrap.appendChild(img);
+  if (cover) {
+    artWrap.appendChild(cover);
+  } else {
+    const img = document.createElement('img');
+    img.className = 'card-art';
+    img.src = art || placeholderArt('album');
+    artWrap.appendChild(img);
+  }
   const playBtn = el('button', 'card-play-btn');
   playBtn.innerHTML = '<svg class="icon-play-all-play" viewBox="0 0 24 24"><path d="M8 5v14l12-7z"/></svg>';
   playBtn.addEventListener('click', (evt) => { evt.stopPropagation(); onPlay(); });
@@ -3433,7 +3484,7 @@ function buildSmartMixCards(genres, mostPlayed, onRepeat) {
     cards.push(buildSmartMixCard({
       title: t('home.mostPlayed'),
       subtitle: t('home.songsCount', { count: mostPlayed.length }),
-      art: artUrl(mostPlayed[0]),
+      cover: buildMixCover(t('home.mostPlayed'), 'most-played', mostPlayed),
       onPlay: () => player.setQueue(mostPlayed, 0, 'smart:most-played'),
       onOpen: () => navigateTo({ view: 'smartMix', mixKind: 'most-played', title: t('home.mostPlayed') })
     }));
@@ -3443,7 +3494,7 @@ function buildSmartMixCards(genres, mostPlayed, onRepeat) {
     cards.push(buildSmartMixCard({
       title: t('home.onRepeat'),
       subtitle: t('home.songsCount', { count: onRepeat.length }),
-      art: artUrl(onRepeat[0]),
+      cover: buildMixCover(t('home.onRepeat'), 'on-repeat', onRepeat),
       onPlay: () => player.setQueue(onRepeat, 0, 'smart:on-repeat'),
       onOpen: () => navigateTo({ view: 'smartMix', mixKind: 'on-repeat', title: t('home.onRepeat') })
     }));
@@ -3539,7 +3590,7 @@ async function fillGeneratedMixes(slot, grid) {
     grid.insertBefore(buildSmartMixCard({
       title,
       subtitle: t('home.songsCount', { count: mix.tracks.length }),
-      art: artUrl(mix.tracks[0]),
+      cover: buildMixCover(title, mix.scene || mix.kind, mix.tracks),
       onPlay: () => player.setQueue(mix.tracks, 0, `smart:${mix.key}`),
       onOpen: () => navigateTo({ view: 'smartMix', mixKind: 'generated', mixKey: mix.key, title })
     }), before);
@@ -3552,7 +3603,7 @@ async function renderSmartMix(state) {
     tracks = (await getGeneratedMixes()).find((m) => m.key === state.mixKey)?.tracks || [];
   } else if (state.mixKind === 'most-played') {
     await ensureAllSongsCache();
-    tracks = accountMostPlayed(30);
+    tracks = accountMostPlayed(50);
   } else if (state.mixKind === 'on-repeat') {
     await ensureAllSongsCache();
     tracks = accountOnRepeat(30);
@@ -3629,12 +3680,15 @@ async function fillBecauseYouListened(slot, recentTracks, excludeAlbumIds = new 
 }
 
 async function renderHome() {
+  // Plays from other devices (and Jellyfin's own counting) only show up in a
+  // fresh copy, and the desktop app can stay open for days.
+  if (allSongsCache && Date.now() - allSongsCacheAt > ALL_SONGS_FRESH_MS) allSongsCache = null;
   const [playlists, albums, genres, recentPlayed, topPlayed] = await Promise.all([
     jellyfin.getPlaylists(),
     jellyfin.getLatestAlbums(musicLibraryId, 12),
     jellyfin.getMusicGenres().catch(() => []),
     allSongsCache ? null : jellyfin.getPlayedSongs(musicLibraryId, 'DatePlayed', HOME_RECENT_PLAYED_LIMIT),
-    allSongsCache ? null : jellyfin.getPlayedSongs(musicLibraryId, 'PlayCount', 30)
+    allSongsCache ? null : jellyfin.getPlayedSongs(musicLibraryId, 'PlayCount', 200)
   ]);
   const recentSource = allSongsCache || recentPlayed;
   const topSource = allSongsCache || topPlayed;
@@ -3662,6 +3716,17 @@ async function renderHome() {
     viewRoot.appendChild(buildCardRow(recentlyPlayed, 'song'));
   }
 
+  const smartMixCards = buildSmartMixCards(genres, accountMostPlayed(50, topSource), accountOnRepeat(30, recentSource));
+  const madeSlot = el('div', '');
+  const madeGrid = el('div', 'card-grid');
+  smartMixCards.forEach((card) => madeGrid.appendChild(card));
+  if (smartMixCards.length) {
+    madeSlot.appendChild(el('div', 'section-title', t('home.madeForYou')));
+    madeSlot.appendChild(madeGrid);
+  }
+  viewRoot.appendChild(madeSlot);
+  fillGeneratedMixes(madeSlot, madeGrid).catch(() => {});
+
   // Jump back in: the albums behind your most recent plays.
   const recentAlbums = [];
   const seenAlbums = new Set();
@@ -3678,16 +3743,6 @@ async function renderHome() {
   // "Because you listened to X" fills in below once its server call returns.
   const becauseSlot = el('div', '');
 
-  const smartMixCards = buildSmartMixCards(genres, accountMostPlayed(30, topSource), accountOnRepeat(30, recentSource));
-  const madeSlot = el('div', '');
-  const madeGrid = el('div', 'card-grid');
-  smartMixCards.forEach((card) => madeGrid.appendChild(card));
-  if (smartMixCards.length) {
-    madeSlot.appendChild(el('div', 'section-title', t('home.madeForYou')));
-    madeSlot.appendChild(madeGrid);
-  }
-  viewRoot.appendChild(madeSlot);
-  fillGeneratedMixes(madeSlot, madeGrid).catch(() => {});
 
   viewRoot.appendChild(becauseSlot);
   // Skip albums already shown in Jump Back In.

@@ -1918,3 +1918,27 @@ body.platform-mobile .lyrics-panel:not([hidden]) { animation: jw-sheet-up 0.3s c
 :root[data-oled-idle] :is(.titlebar, .sidebar, .player-bar, .bottom-nav, .mobile-now-playing-controls) { opacity: 0.3; }
 :root[data-oled-care][data-motion="static"] body,
 :root[data-oled-care][data-motion="static"] :is(.titlebar, .sidebar, .player-bar, .bottom-nav, .mobile-now-playing-controls) { transition: none; }
+
+/* ---------- Mix covers (Made For You) ---------- */
+.mix-cover { transform: none; overflow: hidden; background: hsl(var(--mix-hue) 55% 22%); }
+.mix-cover-grid { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.mix-cover-grid img { width: 100%; height: 100%; object-fit: cover; display: block; transform: scale(1.12); }
+.mix-cover-grid.single { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+.mix-cover-grid.single img:not(:first-child) { display: none; }
+.mix-cover::after {
+  content: ''; position: absolute; inset: 0;
+  background:
+    linear-gradient(180deg, hsl(var(--mix-hue) 75% 55% / 0.55) 0%, hsl(var(--mix-hue) 70% 30% / 0.35) 45%, hsl(var(--mix-hue) 80% 12% / 0.92) 100%);
+  mix-blend-mode: normal;
+}
+.mix-cover-name {
+  position: absolute; left: 10%; right: 8%; bottom: 9%; z-index: 1;
+  color: #fff; font-weight: 800; font-size: clamp(15px, 1.6vw, 22px); line-height: 1.05; letter-spacing: -0.01em;
+  text-shadow: 0 1px 8px rgb(0 0 0 / 0.35);
+  overflow-wrap: anywhere;
+}
+.mix-cover-name::before {
+  content: ''; display: block; width: 22px; height: 4px; border-radius: 2px; margin-bottom: 8px;
+  background: hsl(var(--mix-hue) 90% 70%);
+}
+
