@@ -487,6 +487,17 @@ export function createRecommender({ getLibrary, getInstantMix, canPlay = () => t
         .slice(0, limit);
     },
 
+    // Library artist key -> Deezer genre shares ({ genreId: share }) for the
+    // artists looked up so far; looks up the most played others meanwhile.
+    async artistGenres() {
+      const idx = await ensureIndex();
+      await loadStoredProfiles();
+      warmProfiles(idx).catch(() => {});
+      const out = new Map();
+      for (const [key, prof] of profiles) if (prof?.genres) out.set(key, prof.genres);
+      return out;
+    },
+
     notePlayed(trackId) {
       if (trackId) sessionPlayed.add(trackId);
     },

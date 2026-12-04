@@ -11,6 +11,8 @@ import { LOCALES, loadLocale, applyTranslations, t } from './i18n.js';
 import { setHapticsEnabled, platform, isDesktop, isMobile, isAndroid, sessionStore, windowControls, wireHardwareBackButton, exitApp, requestNotificationPermission, setDiscordActivity, clearDiscordActivity, searchDeezerAlbumArt, hapticImpact, watchPowerSaver } from './platform.js';
 import { createConnect } from './connect.js';
 import { createRecommender, trackArtistKeys } from './recommend.js';
+import { buildMixes } from './mixes.js';
+import { loadFeatures, measureInBackground } from './audioFeatures.js';
 import { isSupported as downloadsSupported, isDownloaded, downloadTrack, deleteDownload, onDownloadsChange, getDownloadedTracks, getTotalDownloadedBytes, getLocalImageUri } from './downloads.js';
 import { renderGrab } from './grab.js';
 import { initOledCare } from './oledCare.js';
@@ -3448,7 +3450,7 @@ function buildSmartMixCards(genres, mostPlayed, onRepeat) {
   }
 
   genres.slice(0, 2).forEach((genre) => {
-    cards.push(buildSmartMixCard({
+    cards.push(Object.assign(buildSmartMixCard({
       title: genre.Name,
       subtitle: t('home.genreMix'),
       art: artUrl(genre, 'album'),
@@ -3457,15 +3459,98 @@ function buildSmartMixCards(genres, mostPlayed, onRepeat) {
         if (tracks.length) player.setQueue(shuffleArray(tracks).slice(0, 50), 0, `smart:genre:${genre.Id}`);
       },
       onOpen: () => navigateTo({ view: 'smartMix', mixKind: 'genre', genreId: genre.Id, title: genre.Name })
-    }));
+    }), { genreMix: true }));
   });
 
   return cards;
 }
 
+// ---------- Generated mixes (Old gems, Upbeat, Chill, scenes) ----------
+// Built in mixes.js from this account's listening; Upbeat/Chill need the
+// songs measured first (audioFeatures.js), which runs in the background and
+// refreshes the mixes as it goes.
+let generatedMixes = null; // { day, from, promise }
+let measuredSinceMixes = 0;
+
+function listenedSecondsById() {
+  const out = new Map();
+  for (const bucket of Object.values(listeningTotals().years || {})) {
+    for (const [id, secs] of Object.entries(bucket.tracks || {})) out.set(id, (out.get(id) || 0) + secs);
+  }
+  return out;
+}
+
+// A low-quality clip from the middle of the song for measuring, or null.
+function measureClip(track) {
+  if (getSettings().offlineMode) return null;
+  const length = (track.RunTimeTicks || 0) / 1e7;
+  if (length && length < 40) return null;
+  if (isLocalItemId(track.Id)) return { url: jellyfin.streamUrl(track), skipSeconds: Math.min(60, length * 0.3 || 20) };
+  const server = jellyfin.server || jellyfin;
+  if (server.isSubsonic) return { url: server.streamUrl(track, 64), skipSeconds: Math.min(60, length * 0.3 || 20) };
+  return { url: server.streamUrl(track, 64, length * 0.35, true), skipSeconds: 0 };
+}
+
+function getGeneratedMixes() {
+  const day = new Date().toDateString();
+  if (generatedMixes && generatedMixes.day === day && generatedMixes.from === allSongsCache && measuredSinceMixes < 20) return generatedMixes.promise;
+  measuredSinceMixes = 0;
+  const promise = (async () => {
+    const tracks = await ensureAllSongsCache();
+    const listenedSeconds = listenedSecondsById();
+    const [features, artistGenres] = await Promise.all([loadFeatures(), getRecommender().artistGenres().catch(() => new Map())]);
+    // Measure what's listened to most, a song at a time, in the background.
+    const affinity = (tr) => Math.max(tr.UserData?.PlayCount || 0, (listenedSeconds.get(tr.Id) || 0) / 180) + (tr.UserData?.IsFavorite ? 2 : 0);
+    const toMeasure = tracks.filter((tr) => affinity(tr) > 0).sort((a, b) => affinity(b) - affinity(a)).slice(0, 400);
+    measureInBackground(toMeasure, measureClip, () => { measuredSinceMixes++; }).catch(() => {});
+    return buildMixes({ tracks, listenedSeconds, features, artistGenres, artistKeysOf: trackArtistKeys });
+  })();
+  generatedMixes = { day, from: allSongsCache, promise };
+  promise.then(() => { if (generatedMixes?.promise === promise) generatedMixes.from = allSongsCache; }, () => { generatedMixes = null; });
+  return promise;
+}
+
+const SCENE_TITLE_KEYS = {
+  asian: 'home.sceneAsian', rap: 'home.sceneRap', electronic: 'home.sceneElectronic', rock: 'home.sceneRock',
+  rnb: 'home.sceneRnb', latin: 'home.sceneLatin', jazz: 'home.sceneJazz', classical: 'home.sceneClassical',
+  soundtrack: 'home.sceneSoundtrack', folk: 'home.sceneFolk', reggae: 'home.sceneReggae', pop: 'home.scenePop'
+};
+
+function generatedMixTitle(mix) {
+  if (mix.kind === 'old-gems') return t('home.oldGems');
+  if (mix.kind === 'upbeat') return t('home.upbeat');
+  if (mix.kind === 'chill') return t('home.chill');
+  return t(SCENE_TITLE_KEYS[mix.scene] || 'home.genreMix');
+}
+
+// Adds the generated mixes to Home's "Made For You" once they're ready. With
+// two or more scene mixes, Jellyfin's genre mixes make way for them.
+async function fillGeneratedMixes(slot, grid) {
+  const mixes = await getGeneratedMixes();
+  if (!slot.isConnected || !mixes.length) return;
+  if (!grid.isConnected) {
+    slot.appendChild(el('div', 'section-title', t('home.madeForYou')));
+    slot.appendChild(grid);
+  }
+  if (mixes.filter((m) => m.kind === 'scene').length >= 2) grid.querySelectorAll('.card').forEach((c) => { if (c.genreMix) c.remove(); });
+  const before = [...grid.children].find((c) => c.genreMix) || null;
+  for (const mix of mixes) {
+    const title = generatedMixTitle(mix);
+    grid.insertBefore(buildSmartMixCard({
+      title,
+      subtitle: t('home.songsCount', { count: mix.tracks.length }),
+      art: artUrl(mix.tracks[0]),
+      onPlay: () => player.setQueue(mix.tracks, 0, `smart:${mix.key}`),
+      onOpen: () => navigateTo({ view: 'smartMix', mixKind: 'generated', mixKey: mix.key, title })
+    }), before);
+  }
+}
+
 async function renderSmartMix(state) {
   let tracks;
-  if (state.mixKind === 'most-played') {
+  if (state.mixKind === 'generated') {
+    tracks = (await getGeneratedMixes()).find((m) => m.key === state.mixKey)?.tracks || [];
+  } else if (state.mixKind === 'most-played') {
     await ensureAllSongsCache();
     tracks = accountMostPlayed(30);
   } else if (state.mixKind === 'on-repeat') {
@@ -3482,7 +3567,7 @@ async function renderSmartMix(state) {
     sub: trackListSummary(tracks),
     art: tracks[0] ? artUrl(tracks[0], 'album', 220) : placeholderArt('album'),
     round: false,
-    onPlayAll: tracks.length ? () => player.setQueue(tracks, 0, `smart:${state.mixKind}:${state.genreId || ''}`) : undefined,
+    onPlayAll: tracks.length ? () => player.setQueue(tracks, 0, `smart:${state.mixKey || `${state.mixKind}:${state.genreId || ''}`}`) : undefined,
     trackIds: tracks.map((tr) => tr.Id)
   }));
   if (!tracks.length) {
@@ -3594,12 +3679,15 @@ async function renderHome() {
   const becauseSlot = el('div', '');
 
   const smartMixCards = buildSmartMixCards(genres, accountMostPlayed(30, topSource), accountOnRepeat(30, recentSource));
+  const madeSlot = el('div', '');
+  const madeGrid = el('div', 'card-grid');
+  smartMixCards.forEach((card) => madeGrid.appendChild(card));
   if (smartMixCards.length) {
-    viewRoot.appendChild(el('div', 'section-title', t('home.madeForYou')));
-    const grid = el('div', 'card-grid');
-    smartMixCards.forEach((card) => grid.appendChild(card));
-    viewRoot.appendChild(grid);
+    madeSlot.appendChild(el('div', 'section-title', t('home.madeForYou')));
+    madeSlot.appendChild(madeGrid);
   }
+  viewRoot.appendChild(madeSlot);
+  fillGeneratedMixes(madeSlot, madeGrid).catch(() => {});
 
   viewRoot.appendChild(becauseSlot);
   // Skip albums already shown in Jump Back In.
