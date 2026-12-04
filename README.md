@@ -145,6 +145,22 @@ npm run dist        # build a Windows installer
 
 The Android project lives in `android/` and is a standard Capacitor project — open it in Android Studio, or build from the command line with `./gradlew assembleRelease` after setting up your own signing keystore in `android/keystore/keystore.properties`.
 
+## What's new in 3.0.0: Made For You
+
+- **Mixes made from your listening on Home**, in "Made For You" (now above "Jump back in"):
+  - **Most Played** (50 songs) follows what you play lately, so a song you stopped playing slides down.
+  - **On Repeat** holds up to 50 songs.
+  - **Old Gems:** songs you loved but haven't played in two months.
+  - **Upbeat** and **Chill**, measured from the music itself: Triptych listens to a short low-quality clip of the songs you play, in the background, and keeps only a few numbers per song.
+  - **Scene mixes** like **Asian** (K-pop, J-pop, Ado...), **Rap & Hip-Hop**, **Rock** or **Pop**, from Deezer's genres for your artists, not Jellyfin's tags. Mostly songs you play, plus some you haven't from the same artists and scene.
+  - Mixes change once a day. Each has its own cover, in accent and black with the dot font in the Nothing look, and the mix and playlist pages get a matching background.
+- **The card you're playing lights up**, and the mix page's play button shows pause only when the mix is what's playing.
+- **Wrapped:** a pulsing dot on **Stats** in the sidebar and bottom bar during December, instead of a banner on desktop.
+- **Phones:**
+  - Artist names open the artist only from the full-screen player; elsewhere a tap plays the song.
+  - OLED care also dims the like and download buttons in the full-screen player.
+- **Music videos:** a song that had no video is looked up again after 10 minutes, so one your server's plugin found later shows up.
+
 ## What's new in 2.6.6: Triptych Wrapped
 
 - **Wrapped is open all December**, from the 1st to the 31st: your year in music as a tap-through story (minutes listened, a drumroll for your top artist, top songs, biggest month). It opens by itself the first time you start the app in December and stays on Home and Stats until the month ends. The date comes from your server's clock, so changing the date on your device doesn't open it early
