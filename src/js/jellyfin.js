@@ -54,7 +54,7 @@ const LEGACY_PREFS = { listening: 'JellyWaveListening', settings: 'JellyWaveSett
 // literal below is only the fallback for the brief window before that
 // resolves (or if neither bridge is available, e.g. running in a plain
 // browser during development).
-let CLIENT_VERSION = '2.6.5';
+let CLIENT_VERSION = '2.6.6';
 
 export function getClientVersion() {
   return CLIENT_VERSION;
@@ -213,6 +213,25 @@ export class JellyfinClient {
     });
     try {
       return await Promise.race([this._get('/Users/Me'), timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // The server's current time (ms), for dates the device clock mustn't
+  // decide (Wrapped). null if the server can't say; throws when unreachable.
+  async serverTime(timeoutMs = 6000) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${this.serverUrl}/GetUtcTime`, { cache: 'no-store', signal: ctrl.signal });
+      if (res.ok) {
+        const sent = (await res.json().catch(() => null))?.ResponseTransmissionTime;
+        const ms = Date.parse(String(sent || '').replace(/(\.\d{3})\d+/, '$1'));
+        if (Number.isFinite(ms)) return ms;
+      }
+      const header = Date.parse(res.headers.get('date') || '');
+      return Number.isFinite(header) ? header : null;
     } finally {
       clearTimeout(timer);
     }

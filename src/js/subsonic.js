@@ -257,6 +257,22 @@ export class SubsonicClient {
     }
   }
 
+  // The server's current time (ms) from its Date header, for dates the
+  // device clock mustn't decide (Wrapped). null when the header isn't
+  // readable (a browser only sees it if the server exposes it); throws when
+  // unreachable.
+  async serverTime(timeoutMs = 6000) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(this._url('ping', {}), { cache: 'no-store', signal: ctrl.signal });
+      const header = Date.parse(res.headers.get('date') || '');
+      return Number.isFinite(header) ? header : null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   avatarUrl() { return null; }
   // Auth rides in every URL's query, so downloads need no headers.
   getAuthHeaders() { return {}; }

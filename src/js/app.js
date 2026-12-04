@@ -1105,6 +1105,7 @@ async function enterApp(username) {
   player = new Player(jellyfin, currentBitrateKbps);
   initCanvasVideo({ panel: lyricsPanel, audio: () => player?.audio, client: () => jellyfin });
   initOledCare();
+  syncServerClock();
   const savedSettings = getSettings();
   player.setCrossfadeSeconds(savedSettings.crossfadeSeconds || 0);
   player.setReplayGainEnabled(!!savedSettings.replayGainEnabled);
@@ -1158,7 +1159,7 @@ async function enterApp(username) {
   const playerWasOpen = loadPlayerOpen()[isPhoneLayout() ? 'phone' : 'desktop'];
   restoreResumeState();
   if (playerWasOpen && player.currentTrack) openNowPlaying({ instant: true });
-  if (libs) listeningLoad = loadListeningFromServer().catch(() => {}).finally(maybeAutoOpenWrapped);
+  if (libs) listeningLoad = loadListeningFromServer().catch(() => {}).finally(() => serverClockSync.then(maybeAutoOpenWrapped));
   if (libs && !jellyfin.isLocal) startConnectionProbing();
   if (libs && getSettings().lyricsSearchEnabled) setTimeout(startLyricsIndexing, 15000);
   hideBootSplash();
@@ -3566,7 +3567,7 @@ async function renderHome() {
     viewRoot.appendChild(empty);
     return;
   }
-  // Around New Year, Wrapped gets the top spot on Home too.
+  // In December, Wrapped gets the top spot on Home too.
   const wrappedBanner = buildWrappedBanner();
   if (wrappedBanner && recentSource?.length) viewRoot.appendChild(wrappedBanner);
 
@@ -3824,7 +3825,7 @@ async function renderStats() {
   viewRoot.innerHTML = '';
   viewRoot.appendChild(el('div', 'view-title', t('stats.title')));
 
-  // Wrapped entry point -- only around New Year (see wrappedYearAvailable).
+  // Wrapped entry point -- only in December (see wrappedYearAvailable).
   const wrappedBanner = buildWrappedBanner();
   if (wrappedBanner && stats.totalPlays) viewRoot.appendChild(wrappedBanner);
 
@@ -6340,14 +6341,46 @@ function centerLyricLine(line, smooth) {
 }
 
 // ---------- Wrapped (year in review) ----------
-// Unlocks on December 31 at 0:00 (device time) and opens by itself once
-// that day; it can be reopened from Stats until January 7, as a recap of
-// the year that just ended. Returns that year, or null outside the window.
-function wrappedYearAvailable(now = new Date()) {
-  if (now.getMonth() === 11 && now.getDate() === 31) return now.getFullYear();
-  if (now.getMonth() === 0 && now.getDate() <= 7) return now.getFullYear() - 1;
-  return null;
+// Open all of December (1st to 31st): opens by itself the first time the
+// app starts in December, then stays on Home and Stats until the month
+// ends. The date comes from the server's clock, so setting the device to
+// December doesn't open it. Returns that year, or null outside December.
+function wrappedYearAvailable() {
+  const now = trustedNow();
+  return now && now.getMonth() === 11 ? now.getFullYear() : null;
 }
+
+// { at: server time in ms, perf: performance.now() then } -- performance.now()
+// keeps counting even if the device clock is changed afterwards.
+// 'device' = no server time to be had (music on this device only, or a
+// server that doesn't say); null = not known yet, or the server is unreachable.
+let serverClock = null;
+let serverClockSync = Promise.resolve();
+
+function syncServerClock() {
+  serverClockSync = (async () => {
+    try {
+      const ms = await jellyfin?.serverTime?.();
+      serverClock = Number.isFinite(ms) ? { at: ms, perf: performance.now() } : 'device';
+    } catch (err) {
+      serverClock = jellyfin?.isLocal ? 'device' : null;
+    }
+    const current = viewHistory[viewHistory.length - 1];
+    if (wrappedYearAvailable() && ['home', 'stats'].includes(current?.view) && !viewRoot.querySelector('.wrapped-banner')) renderView(current);
+  })();
+  return serverClockSync;
+}
+
+function trustedNow() {
+  if (serverClock === 'device') return new Date();
+  if (!serverClock) return null;
+  return new Date(serverClock.at + performance.now() - serverClock.perf);
+}
+
+// A phone can sleep for days with the app open; check the date again on return.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && jellyfin) syncServerClock();
+});
 
 const WRAPPED_SEEN_KEY = 'triptych:wrappedSeen';
 

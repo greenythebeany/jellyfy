@@ -144,6 +144,11 @@ npm run dist        # build a Windows installer
 
 The Android project lives in `android/` and is a standard Capacitor project — open it in Android Studio, or build from the command line with `./gradlew assembleRelease` after setting up your own signing keystore in `android/keystore/keystore.properties`.
 
+## What's new in 2.6.6: Triptych Wrapped
+
+- **Wrapped is open all December**, from the 1st to the 31st: your year in music as a tap-through story (minutes listened, a drumroll for your top artist, top songs, biggest month). It opens by itself the first time you start the app in December and stays on Home and Stats until the month ends. The date comes from your server's clock, so changing the date on your device doesn't open it early
+- Plus everything from 2.6.5 below: OLED care against burn-in
+
 ## What's new in 2.6.5
 
 - **OLED care** (Settings → Appearance): against burn-in on OLED laptops, monitors and phones. The app moves by a pixel or two every few minutes, and the title bar, sidebar, player bar and phone controls dim after a minute without touching anything; any mouse move, tap or key brings them back
@@ -323,7 +328,7 @@ GIPHY was replaced by real music videos in 2.6.0, so there's no key to set up an
 
 - Pick up where you left off: the queue, song and position are restored (paused) the next time you open Triptych
 - A smarter Home: Jump Back In, "Because you listened to…" and Newly Added rows
-- Wrapped: on December 31 your year in music arrives as a tap-through story (minutes listened, a drumroll for your top artist over their own background and logo, top songs, biggest month), and stays on Home/Stats until January 7
+- Wrapped: all December (1st to 31st) your year in music waits as a tap-through story (minutes listened, a drumroll for your top artist over their own background and logo, top songs, biggest month); it opens by itself the first time you start the app in December and stays on Home/Stats until the month ends
 - Real listening time: stats count the seconds you actually listen, summed across your devices, instead of plays × track length
 - Settings → Storage: see and clear downloaded songs; haptic feedback can be turned off on phones
 - Fixed the phone's lyrics sheet sometimes showing an old queue above the lyrics, and icons sitting slightly high in their buttons
