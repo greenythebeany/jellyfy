@@ -3824,7 +3824,7 @@ async function renderStats() {
   viewRoot.innerHTML = '';
   viewRoot.appendChild(el('div', 'view-title', t('stats.title')));
 
-  // Wrapped entry point -- only around New Year (see wrappedYearAvailable).
+  // Wrapped entry point -- only in December (see wrappedYearAvailable).
   const wrappedBanner = buildWrappedBanner();
   if (wrappedBanner && stats.totalPlays) viewRoot.appendChild(wrappedBanner);
 
@@ -6340,13 +6340,11 @@ function centerLyricLine(line, smooth) {
 }
 
 // ---------- Wrapped (year in review) ----------
-// Unlocks on December 31 at 0:00 (device time) and opens by itself once
-// that day; it can be reopened from Stats until January 7, as a recap of
-// the year that just ended. Returns that year, or null outside the window.
+// Open all of December (1st to 31st, device time): opens by itself the
+// first time the app starts in December, then stays on Home and Stats
+// until the month ends. Returns that year, or null outside December.
 function wrappedYearAvailable(now = new Date()) {
-  if (now.getMonth() === 11 && now.getDate() === 31) return now.getFullYear();
-  if (now.getMonth() === 0 && now.getDate() <= 7) return now.getFullYear() - 1;
-  return null;
+  return now.getMonth() === 11 ? now.getFullYear() : null;
 }
 
 const WRAPPED_SEEN_KEY = 'triptych:wrappedSeen';
