@@ -317,6 +317,8 @@ export class LocalLibraryClient {
   // ---------- Session / account (nothing to sign in to) ----------
 
   async ping() { return {}; }
+  // No server: the device clock is all there is.
+  async serverTime() { return null; }
   avatarUrl() { return null; }
   getAuthHeaders() { return {}; }
 

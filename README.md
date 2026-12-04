@@ -146,7 +146,7 @@ The Android project lives in `android/` and is a standard Capacitor project — 
 
 ## What's new in 2.6.6: Triptych Wrapped
 
-- **Wrapped is open all December**, from the 1st to the 31st: your year in music as a tap-through story (minutes listened, a drumroll for your top artist, top songs, biggest month). It opens by itself the first time you start the app in December and stays on Home and Stats until the month ends
+- **Wrapped is open all December**, from the 1st to the 31st: your year in music as a tap-through story (minutes listened, a drumroll for your top artist, top songs, biggest month). It opens by itself the first time you start the app in December and stays on Home and Stats until the month ends. The date comes from your server's clock, so changing the date on your device doesn't open it early
 - Plus everything from 2.6.5 below: OLED care against burn-in
 
 ## What's new in 2.6.5

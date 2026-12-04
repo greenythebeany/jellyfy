@@ -218,6 +218,25 @@ export class JellyfinClient {
     }
   }
 
+  // The server's current time (ms), for dates the device clock mustn't
+  // decide (Wrapped). null if the server can't say; throws when unreachable.
+  async serverTime(timeoutMs = 6000) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${this.serverUrl}/GetUtcTime`, { cache: 'no-store', signal: ctrl.signal });
+      if (res.ok) {
+        const sent = (await res.json().catch(() => null))?.ResponseTransmissionTime;
+        const ms = Date.parse(String(sent || '').replace(/(\.\d{3})\d+/, '$1'));
+        if (Number.isFinite(ms)) return ms;
+      }
+      const header = Date.parse(res.headers.get('date') || '');
+      return Number.isFinite(header) ? header : null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async getMusicLibraries() {
     const data = await this._get(`/Users/${this.userId}/Views`);
     return (data.Items || []).filter((item) => item.CollectionType === 'music');
