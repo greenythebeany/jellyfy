@@ -3545,8 +3545,36 @@ function buildSmartMixCards(genres, mostPlayed, onRepeat) {
 // refreshes the mixes as it goes.
 let generatedMixes = null; // { day, from, promise }
 let measuredSinceMixes = 0;
-// Today's last built mixes, shown at once while a rebuild runs.
+// Today's last built mixes, shown at once while a rebuild runs -- kept on
+// disk too, so Home has them right after the app starts.
 let lastGeneratedMixes = null; // { day, mixes, sig }
+const GENERATED_MIXES_KEY = 'triptych:homeMixes';
+
+function mixesSig(mixes) {
+  return mixes.map((m) => `${m.key}:${m.tracks.map((tr) => tr.Id).join()}`).join('|');
+}
+
+function saveGeneratedMixes(day, mixes) {
+  const tracks = {};
+  for (const m of mixes) for (const tr of m.tracks) tracks[tr.Id] = tr;
+  const list = mixes.map((m) => ({ key: m.key, kind: m.kind, scene: m.scene, ids: m.tracks.map((tr) => tr.Id) }));
+  try {
+    localStorage.setItem(GENERATED_MIXES_KEY, JSON.stringify({ day, user: jellyfin?.userId || null, tracks, mixes: list }));
+  } catch (err) { /* storage full: built again next start */ }
+}
+
+function storedGeneratedMixes(day) {
+  if (lastGeneratedMixes?.day === day) return lastGeneratedMixes;
+  try {
+    const saved = JSON.parse(localStorage.getItem(GENERATED_MIXES_KEY) || 'null');
+    if (!saved || saved.day !== day || saved.user !== (jellyfin?.userId || null)) return null;
+    const mixes = saved.mixes.map((m) => ({ key: m.key, kind: m.kind, scene: m.scene, tracks: m.ids.map((id) => saved.tracks[id]).filter(Boolean) }));
+    lastGeneratedMixes = { day, mixes, sig: mixesSig(mixes) };
+    return lastGeneratedMixes;
+  } catch (err) {
+    return null;
+  }
+}
 
 function listenedSecondsById() {
   const out = new Map();
@@ -3584,7 +3612,9 @@ function getGeneratedMixes() {
   generatedMixes = { day, from: allSongsCache, promise };
   promise.then((mixes) => {
     if (generatedMixes?.promise === promise) generatedMixes.from = allSongsCache;
-    lastGeneratedMixes = { day, mixes, sig: mixes.map((m) => `${m.key}:${m.tracks.map((tr) => tr.Id).join()}`).join('|') };
+    const sig = mixesSig(mixes);
+    if (lastGeneratedMixes?.sig !== sig) saveGeneratedMixes(day, mixes);
+    lastGeneratedMixes = { day, mixes, sig };
   }, () => { generatedMixes = null; });
   return promise;
 }
@@ -3604,7 +3634,7 @@ function generatedMixTitle(mix) {
 
 // Adds the generated mixes to Home's "Made For You" once they're ready.
 async function fillGeneratedMixes(slot, grid) {
-  const cached = lastGeneratedMixes?.day === new Date().toDateString() ? lastGeneratedMixes : null;
+  const cached = storedGeneratedMixes(new Date().toDateString());
   if (cached) addGeneratedMixCards(slot, grid, cached.mixes);
   const mixes = await getGeneratedMixes();
   if (!slot.isConnected || lastGeneratedMixes?.sig === cached?.sig) return;
@@ -3637,7 +3667,7 @@ async function renderSmartMix(state) {
   let title = state.title;
   let coverKey = state.mixKind === 'genre' ? null : state.mixKind;
   if (state.mixKind === 'generated') {
-    const cached = lastGeneratedMixes?.day === new Date().toDateString() ? lastGeneratedMixes.mixes : null;
+    const cached = storedGeneratedMixes(new Date().toDateString())?.mixes;
     const mix = (cached || await getGeneratedMixes()).find((m) => m.key === state.mixKey);
     tracks = mix?.tracks || [];
     coverKey = mix ? (mix.scene || mix.kind) : null;
